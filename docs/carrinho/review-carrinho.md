@@ -32,6 +32,70 @@ Não reporto aqui os avisos do `npm audit` sobre drizzle-orm e vitest: foram adi
 | R9 | baixo | Standards (smell: Divergent Change) | `frontend/src/presentation/quantity-input.ts:21` | `apiErrorMessage` é um helper genérico de erro de API, mas fica no módulo do campo de quantidade. `cart-page.ts` e `product-card.ts` o importam de lá. | Mover para um módulo de apresentação de erros, ou para junto de `domain/error-messages.ts`. |
 | R10 | baixo | Spec | `docs/carrinho/issues/09-lacunas-e2e.md:5, 27` | O ticket 09 diz "Os 12 testes de cart.spec.ts", mas antes de `e3f93c2` o arquivo tinha 13 testes (hoje são 17 = 13 + 4). O relatório E2E traz a contagem certa. Só o ticket está inconsistente. | Corrigir para 13 no ticket. |
 
+### Achados × requisitos do FRD
+
+| Achado | Requisitos tocados |
+| --- | --- |
+| R1 | RN-008, RN-020 |
+| R2 | RN-005, RN-006, RN-020 |
+| R3, R4 | RF-008 (forma do contrato) |
+| R5 | RN-012 |
+| R6, R7, R8, R9 | nenhum (smells sem efeito em requisito) |
+| R10 | RF-019 (documentação dos testes) |
+
+## Matriz de requisitos implementados e testados
+
+Cada requisito e regra do [FRD do Carrinho](frd-carrinho.md), com onde está implementado e quais testes o verificam. Estado no `main` depois das correções desta revisão e do [relatório de segurança](security-report-carrinho.md) (tickets 10–15). As células citam o arquivo e a linha onde o teste começa:
+
+- **I-C** e **I-O**: integração, `backend/test/integration/carts.test.ts` e `orders.test.ts`; **I-D**: `domain-errors.test.ts`.
+- **E**: E2E, `e2e/tests/cart.spec.ts`.
+- **U**: unidade, `frontend/test/unit/`.
+
+| Id | Implementado em | Testado em | Situação |
+| --- | --- | --- | --- |
+| RF-001 | `frontend/src/api/browser-storage.ts`, `api/carts.ts` | E 513 (navegador limpo é Shopper novo), E 461 (o mesmo Shopper entre Carts) | implementado e testado |
+| RF-002 | `carts.controller.ts` (`POST /api/carts`), `carts.service.ts` `createCart`; `api/carts.ts` cria na primeira adição | I-C 37, 56; E 60 | implementado e testado |
+| RF-003 | `carts.service.ts` `getCart`; `presentation/cart-page.ts` | I-C 75, 92, 104; E 60 (recarregar mantém o Cart) | implementado e testado |
+| RF-004 | `frontend/src/api/carts.ts` (descarta em `order_created`, `abandoned` e `CART_NOT_FOUND`) | E 311 (Cart novo depois do Order), E 403, E 434 | **parcial nos testes:** o descarte por `CART_NOT_FOUND` não tem teste em nenhuma seam |
+| RF-005 | `carts.service.ts` `addItem` | I-C 113, 164, 303, 317; E 60 | implementado e testado |
+| RF-006 | `carts.service.ts` `updateItemQuantity` | I-C 333, 361, 424, 436; E 140 | implementado e testado |
+| RF-007 | `carts.service.ts` `removeItem` | I-C 447, 476, 495, 507; E 176 | implementado e testado |
+| RF-008 | `carts.service.ts` `toCart`; `shared` (contrato do Cart) | I-C 37, 139 (ordem de entrada), 716; E 140 | implementado e testado |
+| RF-009 | `frontend/src/domain/quantity.ts` | U `quantity.test.ts`; E 117 | implementado e testado |
+| RF-010 | `carts.service.ts` `applyCoupon` | I-C 518–664; I-O 291; E 205, 236, 461 | implementado e testado |
+| RF-011 | `carts.service.ts` `removeCoupon` | I-C 675, 693, 707; E 205 | implementado e testado |
+| RF-012 | `cart-transitions.ts`, `carts.service.ts` `checkout` | I-C 716, 741, 752, 767; E 260 | implementado e testado |
+| RF-013 | `cart-transitions.ts`, `carts.service.ts` `edit` | I-C 776, 804, 819, 830; E 260 | implementado e testado |
+| RF-014 | `carts.service.ts` `confirm` | I-O 37, 78, 102, 130, 139; E 311 | implementado e testado |
+| RF-015 | `orders.service.ts`, `orders.controller.ts`; `presentation/order-page.ts` | I-O 78, 270, 282; E 311 | implementado e testado |
+| RF-016 | `carts.service.ts` `abandon` | I-C 1005, 1020, 1046; E 403 | implementado e testado |
+| RF-017 | `presentation/cart-page.ts` | E 434 | implementado e testado |
+| RF-018 | `backend/src/domain-error.ts`, `http/`; `domain/error-messages.ts` | I-D 36, 51, 60, 69; U `error-messages.test.ts`, `cart-error-message.test.ts`; E 129, 160, 236, 380 | implementado e testado |
+| RF-019 | `Makefile` (`make test`) | 188 testes nos três níveis ([relatório de testes](testes-carrinho.md)) | implementado |
+| RN-001 | `backend/src/carts/cart-transitions.ts` | I-C 752, 804, 819, 838, 935, 1055; I-O 102, 375; U `cart-status.test.ts` | implementado e testado |
+| RN-002 | `cart-transitions.ts` | I-C 558, 741 | implementado e testado |
+| RN-003 | `cart-transitions.ts`; `domain/cart-status.ts` | I-C 847, 868, 913; U `cart-status.test.ts`; E 260 | implementado e testado |
+| RN-004 | `cart_items_cart_product_unique`; `carts.repository.ts` (upsert) | I-C 164; E 60 | implementado e testado |
+| RN-005 | schema da rota (`shared`); `carts.service.ts` `addItem`; check `cart_items_quantity_range` | I-C 236, 254, 361, 1302 (corrida); U `quantity.test.ts` | implementado e testado |
+| RN-006 | `carts.service.ts` `assertInStock` | I-C 269, 287, 404, 1286 (corrida); E 129, 160 | implementado e testado |
+| RN-007 | `carts.repository.ts` (preço só na inserção) | I-C 164, 179; E 526 | implementado e testado |
+| RN-008 | `carts.service.ts` `removeItem` | I-C 476, 983, 1270 (corrida); E 176 | implementado e testado |
+| RN-009 | `carts.service.ts` `assertNotExpired`, busca em maiúsculas | I-C 537, 570, 637; I-O 194; E 236 | implementado e testado |
+| RN-010 | `carts.repository.ts` `setCoupon` | I-C 622 | implementado e testado |
+| RN-011 | `carts.service.ts` (`hasUsedCoupon`, `existsForShopperAndCoupon`); índice `orders_shopper_coupon_unique` | I-O 291, 313, 332 (corrida), 350; E 461 | implementado e testado |
+| RN-012 | `backend/src/money.ts` `lineTotalCents`; `carts.service.ts` `toCart` | I-C 113, 139, 957; I-O 37 | implementado e testado |
+| RN-013 | `carts.service.ts` `discountOf` | I-C 518 (9999 com 10% → 999), 613 (100%) | implementado e testado |
+| RN-014 | `carts.service.ts` `discountOf` | I-C 584, 598 (fixo acima do Subtotal → Total 0) | implementado e testado |
+| RN-015 | `carts.service.ts` `confirm` em `inTransaction` (ADR 0010) | I-O 146, 181, 194, 313 | implementado e testado |
+| RN-016 | `products.repository.ts` `decrementStock` (ADR 0009) | I-O 146 (todos os Products em falta), 243 (corrida pela última unidade); E 380 | implementado e testado |
+| RN-017 | `orders.repository.ts` `create` | I-O 37, 220 (cópia do Coupon) | implementado e testado |
+| RN-018 | `carts.service.ts` `findCartAbandoningIfIdle`; `backend/src/clock.ts` | I-C 1071, 1086, 1096, 1106, 1118, 1134, 1170–1255; E 434 | implementado e testado |
+| RN-019 | `cart-transitions.ts` (sem `abandon` em `empty`); [ADR 0011](../adr/0011-empty-cart-is-never-abandoned.md) | I-C 1029, 1148 | implementado e testado |
+| RN-020 | `carts.service.ts` `underLock` e `confirm`; `carts.repository.ts` `findByIdForUpdate` | I-C 891, 1270, 1286, 1302; I-O 243, 332 | implementado e testado; o teste de 1270 já passava antes da correção (ver R1 em "Correções aplicadas") |
+| RN-021 | `shared` (schema de UUID 8-4-4-4-12) | I-C 56, 104, 214, 225, 393 e o bloco `ids in the urn:uuid: form`; I-O 139, 282 | implementado e testado |
+
+**Lacuna encontrada pela matriz:** RF-004 descarta o Cart id quando a API responde `CART_NOT_FOUND`, mas nenhum teste cobre esse caminho; os E2E cobrem só `order_created` e `abandoned`. Um teste E2E que apaga o Cart no banco e então adiciona um Product fecharia a lacuna.
+
 ## O que está bom
 
 - **Camadas:** respeitam `CODING_STANDARDS.md`.

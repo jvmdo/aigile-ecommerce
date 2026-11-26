@@ -119,6 +119,39 @@ Os 5 tickets estão substancialmente atendidos. Todos os critérios de aceite t�
 
 Nenhum critério de aceite dos tickets 02, 03 e 05 ficou sem implementação.
 
+## Achados por severidade
+
+Escala, a mesma da [revisão do carrinho](carrinho/review-carrinho.md):
+
+- **alto:** quebra um comportamento pedido ou a integridade dos dados;
+- **médio:** viola um standard documentado ou deixa um critério de aceite atendido só em parte;
+- **baixo:** smell, acréscimo fora do escopo ou divergência sem efeito para o usuário.
+
+Os ids numeram os itens das seções acima: **ST** para Standards (b), **SP** para Spec (a), (b) e (c), na ordem em que aparecem.
+
+| Id | Severidade | Achado | Situação |
+| --- | --- | --- | --- |
+| ST-1 | médio | Rótulo "Esgotado" na Presentation, contra a regra de exibição no Domain | corrigido (`SOLD_OUT_LABEL`) |
+| SP-2 | médio | Serviço E2E num compose à parte; critério do ticket 04 só em parte | corrigido na spec e no ticket (ADR 0004) |
+| SP-3 | médio | `ecommerce_test` só existe com volume novo; `make test-integration` falha com volume antigo | aceito, contorno no README |
+| SP-11 | médio | Teste do `400` adiado só num comentário | corrigido no ticket 02 do Carrinho, que cobre o `400` |
+| SP-1 | baixo | Imagem do Playwright em Node 22, contra "Node 24 em todo lugar" | corrigido na spec (exceção da ADR 0008) |
+| SP-9 | baixo | `description` virou obrigatória com padrão `''` | corrigido na spec |
+| SP-10 | baixo | `make test` para no primeiro nível que falha | aceito, documentado no README |
+| SP-4 | baixo | Quarto workspace, `e2e` | corrigido na spec |
+| SP-5 | baixo | Handler de 404 e repasse de 4xx não pedidos | aceito |
+| SP-6 | baixo | Collation ICU `pt-BR-x-icu` na ordenação | aceito |
+| SP-7 | baixo | Testes não pedidos (conexões derrubadas, 500 em `/api/products`) | aceito |
+| SP-8 | baixo | `formatStock` no Domain e healthcheck no `web` | aceito |
+| ST-2 | baixo | Preparação repetida nos testes de integração | aceito |
+| ST-3 | baixo | `requireDatabaseUrl` duplicado entre pacotes | aceito |
+| ST-4 | baixo | `ProductRow` redeclara campos de `Product` | aceito |
+| ST-5 | baixo | Três trechos a editar por variável de ambiente em `config.ts` | aceito |
+| ST-6 | baixo | Códigos de erro como `string` livre | aceito |
+| ST-7 | baixo | Variável `item` ao lado de Product | aceito |
+
+Nenhum achado foi classificado como alto.
+
 ## Resumo
 
 - **Standards:** nenhuma violação dura e 7 julgamentos. O mais relevante é o rótulo `"Esgotado"` na Presentation, que contraria a regra de exibição no Domain do `CODING_STANDARDS.md`.
