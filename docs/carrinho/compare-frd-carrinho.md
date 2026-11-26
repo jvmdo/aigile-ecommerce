@@ -18,7 +18,7 @@ Cada regra recebe um veredito:
 ## Resumo
 
 - A **espinha** da feature foi reconstruída sem perda: os cinco estados e a tabela de transições, as 12 rotas com seus status, os 11 códigos de erro de domínio com status HTTP, a aritmética do dinheiro, a transação de confirmação e o abandono por 24 horas batem com o original, inclusive nos limites (99 unidades, `agora >= expiração`, 24h00 abandona e 23h59 não).
-- **Divergências reais** entre o FRD original e o código: 4, todas pequenas (seção "Divergências").
+- **Divergências reais** entre o FRD original e o código: 4, todas pequenas (seção "Divergências"); D1 foi corrigida depois no FRD.
 - O reverso traz **mais precisão** que o original em vários pontos: ordem de verificação das regras, mensagens exatas da interface, constraints do banco e o lock das alterações de itens. Parte disso veio depois do FRD, nas correções dos Passos 5 e 9.
 - O que **se perdeu** na reconstrução foi o **porquê**: as razões de cada decisão (por que a confirmação é tudo ou nada, por que um Cart Vazio não é abandonado, por que o Shopper id vem do navegador), os papéis "dono da loja" e "avaliador" nas user stories e a ligação com o enunciado do curso (lacunas propositais, Diagram Prompting).
 - Das 17 notas do reverso em "Further Notes": 9 o original já resolvia como decisão, explícita ou implícita; 4 apontam lacunas reais do original; 3 coincidem com riscos aceitos no [relatório de segurança](security-report-carrinho.md); 1 é uma divergência (D2).
@@ -49,7 +49,7 @@ Cada regra recebe um veredito:
 
 | # | FRD original | Código (pelo reverso) | Avaliação |
 | --- | --- | --- | --- |
-| D1 | A confirmação revalida o Coupon (existência, expiração, uso único), baixa o Stock, cria o Order e **por último** move o Cart. | Move o Cart **primeiro**, o que trava a linha, e então relê itens e Coupon. A existência do Coupon não é reconferida: a FK de `carts.coupon_id` impede que ele seja apagado enquanto aplicado. | Divergência só de ordem, escolhida na implementação da confirmação (ticket 06) para que itens e Coupon não mudem antes do commit. O resultado visível é o mesmo: tudo ou nada, com o Cart em `checkout` após qualquer falha. O FRD poderia ser atualizado. |
+| D1 | A confirmação revalida o Coupon (existência, expiração, uso único), baixa o Stock, cria o Order e **por último** move o Cart. | Move o Cart **primeiro**, o que trava a linha, e então relê itens e Coupon. A existência do Coupon não é reconferida: a FK de `carts.coupon_id` impede que ele seja apagado enquanto aplicado. | Divergência só de ordem, escolhida na implementação da confirmação (ticket 06) para que itens e Coupon não mudem antes do commit. O resultado visível é o mesmo: tudo ou nada, com o Cart em `checkout` após qualquer falha. **Corrigida depois:** o FRD passou a descrever a ordem do código (RN-015 e seção "Confirmação"). |
 | D2 | "Schema TypeBox na borda (tipos, UUIDs, faixas)". | O Fastify converte tipos e ignora campos extras: `{"quantity": "2", "extra": 1}` é aceito como quantidade 2 (**executado** contra a API local). | Divergência leve: a faixa continua garantida, mas o tipo não é estrito. Nenhum teste cobre. Aceitável para o projeto; desligar `coerceTypes` seria uma decisão consciente, não uma correção óbvia. |
 | D3 | Domain do frontend valida a quantidade "entre 1 e 99 e até o Stock exibido". | Vale no catálogo. Na página do Cart, só 1..99: o Cart não conhece o Stock, e o servidor recusa com `INSUFFICIENT_STOCK`. | Divergência pequena e sensata. O FRD não distinguiu as duas telas. |
 | D4 | "Código sem diferenciar maiúsculas" (nada sobre espaços). | O frontend tira os espaços das pontas; a API não: `" natal10"` direto na API → `422 COUPON_NOT_FOUND` (**executado**). | Lacuna do original mais do que divergência: o comportamento pela interface é o esperado. |
@@ -127,7 +127,7 @@ Os requisitos e regras dos dois documentos têm ids: `RF-NNN` e `RN-NNN` no [ori
 | RN-R-011 | RN-010 | refinada (remover sem Coupon é no-op) |
 | RN-R-012 | RN-011 | igual (L9) |
 | RN-R-013 | RN-012, RN-013, RN-014 | igual |
-| RN-R-014 | RN-015 | **divergente** na ordem (D1) |
+| RN-R-014 | RN-015 | igual depois da correção de D1 no FRD; era divergente na ordem |
 | RN-R-015 | RN-016 | igual |
 | RN-R-016 | RN-017 | refinada (`orders.cart_id` único) |
 | RN-R-017 | RN-018 | refinada (escrita condicional ao `last_changed_at` lido) |
@@ -144,5 +144,5 @@ O enunciado do curso diz "qualquer estado → Abandonado", e os dois documentos 
 
 1. **O código é uma boa fonte do comportamento.** Um leitor sem nenhum documento reconstruiu todas as regras verificáveis da feature, com os números exatos. Isso se deve à máquina de estados centralizada em `cart-transitions.ts`, aos contratos no `shared` e aos testes de integração, que descrevem cada regra pelo nome.
 2. **O código não guarda intenção.** Nove das 17 dúvidas do reverso já eram decisões explícitas no original. Sem o FRD, um mantenedor poderia "corrigir" comportamentos intencionais, como mostrar "expirou" para todo Cart abandonado ou esconder o abandono no checkout.
-3. **O FRD ficou atrás do código** em três pontos que valeria atualizar: a ordem da confirmação (D1), o lock das alterações de itens (ticket 10) e o UUID estrito (ticket 14). Os dois últimos entraram no FRD como RN-020 e RN-021 junto com a numeração RF/RN; a ordem da confirmação continua como está no FRD.
+3. **O FRD ficou atrás do código** em três pontos que valeria atualizar: a ordem da confirmação (D1), o lock das alterações de itens (ticket 10) e o UUID estrito (ticket 14). Os três foram atualizados depois: o lock e o UUID estrito entraram no FRD como RN-020 e RN-021, e a seção "Confirmação" e a RN-015 passaram a seguir a ordem do código (D1).
 4. **Lacunas reais que só o reverso expôs:** o nome do item do Order não é copiado (L1) e a mensagem genérica ao adicionar durante o checkout (L8). Nenhuma é defeito diante do FRD; ficam como candidatas a uma próxima iteração.

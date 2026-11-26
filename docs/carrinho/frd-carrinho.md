@@ -135,7 +135,7 @@ As regras que os requisitos acima obedecem. Mesma convenção de ids.
 | RN-012 | Subtotal = Σ quantidade × preço unitário; total da linha = quantidade × preço unitário. Tudo em centavos inteiros. | 16, 17 | Cálculo do dinheiro |
 | RN-013 | Discount percentual = `floor(Subtotal × valor / 100)`. | 29 | Cálculo do dinheiro |
 | RN-014 | Discount fixo = `min(valor, Subtotal)`; Total = Subtotal − Discount, nunca negativo. | 30 | Cálculo do dinheiro |
-| RN-015 | A confirmação é tudo ou nada numa única transação: revalida o Coupon (expiração e uso único), baixa o Stock, cria o Order e move o Cart para Pedido Criado. Em qualquer falha nada muda e o Cart continua Em Checkout. | 32, 40, 42, 44 | Confirmação |
+| RN-015 | A confirmação é tudo ou nada numa única transação: move o Cart para Pedido Criado (o que trava a linha), relê itens e Coupon, revalida o Coupon (expiração e uso único), baixa o Stock e cria o Order. Em qualquer falha nada muda e o Cart continua Em Checkout. | 32, 40, 42, 44 | Confirmação |
 | RN-016 | A baixa de Stock é um update condicional (`stock >= qtd`) em ordem crescente de product id; `INSUFFICIENT_STOCK` lista todos os Products em falta com quantas unidades restam. | 41, 45 | Confirmação (ADR 0009) |
 | RN-017 | O Order nasce no status Criado e guarda cópias dos itens, preços, Subtotal, Discount, Total e do Coupon (código, tipo e valor). | 39, 46, 47 | Order |
 | RN-018 | Um Cart Com Itens ou Em Checkout sem alteração por 24 horas (`>=`) vira Abandonado, avaliado sob demanda em toda requisição sobre ele. Toda mutação bem-sucedida reinicia a contagem; a leitura não. | 49, 50 | Abandono por tempo |
@@ -220,10 +220,12 @@ As regras que os requisitos acima obedecem. Mesma convenção de ids.
 ### Confirmação (ADR 0009)
 
 - Só a partir de `checkout`. Tudo acontece numa única transação:
-  1. revalida o Coupon (existência, expiração, uso único) e, se falhar, responde com o erro correspondente sem alterar nada;
-  2. decrementa o Stock de cada item, **em ordem crescente de product id**, com `UPDATE … SET stock = stock - qtd WHERE id = … AND stock >= qtd`. O Repository informa quais itens não foram decrementados; o Service transforma isso em `INSUFFICIENT_STOCK` e desfaz a transação;
-  3. cria o Order e os Order Items;
-  4. move o Cart para `order_created`.
+  1. move o Cart para `order_created` com uma escrita condicional ao status `checkout`. A escrita trava a linha do Cart até o commit, de modo que itens e Coupon não mudam durante a confirmação; se outra requisição tirou o Cart de `checkout` antes, a resposta é `INVALID_CART_TRANSITION`;
+  2. relê os itens e o Coupon sob essa trava;
+  3. revalida o Coupon (expiração e uso único) e, se falhar, responde com o erro correspondente e desfaz a transação. A existência do Coupon não precisa ser reconferida: a FK de `carts.coupon_id` impede apagar um Coupon aplicado;
+  4. decrementa o Stock de cada item, **em ordem crescente de product id**, com `UPDATE … SET stock = stock - qtd WHERE id = … AND stock >= qtd`. O Repository informa quais itens não foram decrementados; o Service transforma isso em `INSUFFICIENT_STOCK` e desfaz a transação;
+  5. cria o Order e os Order Items.
+- Mover o Cart primeiro (em vez de por último) é o que garante que o Order corresponde exatamente ao Cart revisado: sem a trava, uma alteração de Coupon ou de itens poderia entrar entre a leitura e a criação do Order.
 - Em qualquer falha, nenhum Order é criado, o Stock fica intacto e o Cart continua `checkout`.
 - `INSUFFICIENT_STOCK` na confirmação lista **todos** os Products em falta, não só o primeiro. Para isso o Service verifica todos os itens antes de desfazer a transação.
 
