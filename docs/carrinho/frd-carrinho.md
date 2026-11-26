@@ -89,6 +89,60 @@ O Shopper ganha um Cart, criado na primeira vez que adiciona um Product. No Cart
 56. Como desenvolvedor, quero que cada transição do diagrama de estados corresponda a uma rota e um método de Service, para que o código, o diagrama e a engenharia reversa (Passo 10) fiquem alinhados.
 57. Como avaliador do curso, quero que o fluxo completo do Cart seja coberto por testes de integração e E2E executados por `make test`, para que eu verifique o comportamento sem passos manuais.
 
+## Requisitos Funcionais
+
+O que o sistema faz, com a origem nas user stories acima. Os ids são estáveis: o [blueprint](blueprint-carrinho.md), os tickets, a [revisão](review-carrinho.md) e os relatórios de teste citam estes ids. Um requisito novo recebe o próximo número livre; nenhum id é reaproveitado.
+
+| Id | Requisito | Histórias | Detalhe em |
+| --- | --- | --- | --- |
+| RF-001 | Reconhecer o Shopper sem cadastro por um Shopper id (UUID v4) gerado e guardado pelo navegador, que nunca é descartado. | 1, 7 | Identidade do Shopper |
+| RF-002 | Criar o Cart (`POST /api/carts`, `201`, status `empty`) na primeira adição de um Product, não ao abrir a loja. | 2 | Contrato da API |
+| RF-003 | Consultar o Cart (`GET /api/carts/:id`) com status, itens e valores; o Cart sobrevive a um recarregamento da página. | 3, 4 | Contrato da API; Frontend |
+| RF-004 | Descartar no navegador o Cart id de um Cart `order_created`, `abandoned` ou inexistente (`CART_NOT_FOUND`), para que a próxima adição crie um Cart novo. | 6, 8 | Identidade do Shopper; Frontend |
+| RF-005 | Adicionar um Product ao Cart com uma quantidade (`POST /api/carts/:id/items`); Product inexistente → `PRODUCT_NOT_FOUND`. | 9, 10, 18 | Cart Items |
+| RF-006 | Alterar a quantidade de um Cart Item (`PATCH /api/carts/:id/items/:productId`). | 11 | Cart Items |
+| RF-007 | Remover um Cart Item (`DELETE /api/carts/:id/items/:productId`); Product fora do Cart → `CART_ITEM_NOT_FOUND`. | 5, 12 | Cart Items |
+| RF-008 | Toda operação no Cart devolve o Cart completo: itens (nome, preço unitário, quantidade, total da linha) na ordem de entrada, Coupon, Subtotal, Discount e Total calculados pelo servidor. | 16, 17, 55 | Contrato da API |
+| RF-009 | Validar a quantidade na interface antes de enviar (inteiro de 1 a 99 e, no catálogo, até o Stock exibido). | 19 | Frontend |
+| RF-010 | Aplicar um Coupon pelo código (`PUT /api/carts/:id/coupon`), avisando quando não existe, expirou ou já foi usado. | 20, 22, 26, 27, 28 | Regras do Coupon |
+| RF-011 | Remover o Coupon aplicado (`DELETE /api/carts/:id/coupon`). | 25 | Regras do Coupon |
+| RF-012 | Iniciar o checkout (`POST /api/carts/:id/checkout`), travando os itens para revisão. | 34, 35 | Máquina de estados do Cart |
+| RF-013 | Voltar a editar a partir do checkout (`POST /api/carts/:id/edit`). | 36 | Máquina de estados do Cart |
+| RF-014 | Confirmar o Order a partir do checkout (`POST /api/carts/:id/confirm`, `201` com o Order). | 38, 39 | Confirmação |
+| RF-015 | Ler o Order (`GET /api/orders/:id`) e mostrar a página de confirmação com itens, Subtotal, Discount, Total e Coupon. | 43 | Order; Frontend |
+| RF-016 | Abandonar o Cart explicitamente (`POST /api/carts/:id/abandon`). | 48 | Máquina de estados do Cart |
+| RF-017 | Avisar "Seu carrinho expirou." quando o Cart guardado está Abandonado. | 51 | Frontend |
+| RF-018 | Responder todo erro no envelope padrão com código estável e mostrar ao Shopper a mensagem em português de cada código. | 18, 26, 27, 28, 41, 54 | Erros de domínio |
+| RF-019 | Cobrir o fluxo do Cart com testes de unidade, integração e E2E executados por `make test`. | 57 | Testing Decisions |
+
+## Regras de Negócio
+
+As regras que os requisitos acima obedecem. Mesma convenção de ids.
+
+| Id | Regra | Histórias | Detalhe em |
+| --- | --- | --- | --- |
+| RN-001 | O Cart segue a tabela de transições (Vazio → Com Itens ↔ Em Checkout → Pedido Criado; Com Itens e Em Checkout → Abandonado). Pedido Criado e Abandonado são finais. Qualquer outra combinação de estado e ação → `409 INVALID_CART_TRANSITION` com `details: { status }`. | 4, 53, 56 | Máquina de estados do Cart |
+| RN-002 | Aplicar Coupon ou iniciar o checkout num Cart Vazio → `409 CART_EMPTY`. | 23, 37 | Máquina de estados do Cart |
+| RN-003 | Em `checkout` os itens ficam travados; o Coupon continua editável. | 22, 35 | Máquina de estados do Cart |
+| RN-004 | No máximo um Cart Item por Product; adicionar de novo soma a quantidade. | 10 | Cart Items |
+| RN-005 | Quantidade é inteiro de 1 a 99 (`400 VALIDATION_ERROR`); se a soma com o item existente passar de 99 → `422 QUANTITY_LIMIT_EXCEEDED`. | 14 | Cart Items |
+| RN-006 | Ao adicionar ou alterar, a quantidade resultante não pode exceder o Stock atual (`409 INSUFFICIENT_STOCK`). Nada é reservado: o Stock só muda na confirmação. | 13 | Cart Items |
+| RN-007 | O preço unitário do Cart Item é o do Product na primeira adição e não acompanha mudanças posteriores. | 15 | Cart Items |
+| RN-008 | Remover o último item leva o Cart a Vazio e retira o Coupon. | 5 | Cart Items |
+| RN-009 | O código do Coupon é comparado sem diferenciar maiúsculas; o Coupon vale se existe e `agora < expiração` (relógio injetado). Senão → `422 COUPON_NOT_FOUND` ou `422 COUPON_EXPIRED`. | 21, 26, 27 | Regras do Coupon |
+| RN-010 | Um Coupon por Cart: aplicar outro substitui; Coupons não acumulam. | 24 | Regras do Coupon |
+| RN-011 | Cada Shopper usa um mesmo Coupon em no máximo um Order, verificado ao aplicar e garantido na confirmação por índice único parcial (`409 COUPON_ALREADY_USED`). Outros Shoppers podem usar o mesmo Coupon. | 28, 31, 33 | Regras do Coupon |
+| RN-012 | Subtotal = Σ quantidade × preço unitário; total da linha = quantidade × preço unitário. Tudo em centavos inteiros. | 16, 17 | Cálculo do dinheiro |
+| RN-013 | Discount percentual = `floor(Subtotal × valor / 100)`. | 29 | Cálculo do dinheiro |
+| RN-014 | Discount fixo = `min(valor, Subtotal)`; Total = Subtotal − Discount, nunca negativo. | 30 | Cálculo do dinheiro |
+| RN-015 | A confirmação é tudo ou nada numa única transação: revalida o Coupon (expiração e uso único), baixa o Stock, cria o Order e move o Cart para Pedido Criado. Em qualquer falha nada muda e o Cart continua Em Checkout. | 32, 40, 42, 44 | Confirmação |
+| RN-016 | A baixa de Stock é um update condicional (`stock >= qtd`) em ordem crescente de product id; `INSUFFICIENT_STOCK` lista todos os Products em falta com quantas unidades restam. | 41, 45 | Confirmação (ADR 0009) |
+| RN-017 | O Order nasce no status Criado e guarda cópias dos itens, preços, Subtotal, Discount, Total e do Coupon (código, tipo e valor). | 39, 46, 47 | Order |
+| RN-018 | Um Cart Com Itens ou Em Checkout sem alteração por 24 horas (`>=`) vira Abandonado, avaliado sob demanda em toda requisição sobre ele. Toda mutação bem-sucedida reinicia a contagem; a leitura não. | 49, 50 | Abandono por tempo |
+| RN-019 | Um Cart Vazio nunca é Abandonado, nem por tempo nem explicitamente ([ADR 0011](../adr/0011-empty-cart-is-never-abandoned.md)). | 52 | Máquina de estados do Cart |
+| RN-020 | Toda decisão sobre um Cart (transição, último item, limite de 99, Stock) é tomada sobre a linha do Cart travada (`SELECT … FOR UPDATE`) e gravada condicionalmente ao estado lido, para que requisições simultâneas nunca deixem o Cart incoerente. Acrescentada pelo ticket 10, a partir dos achados R1 e R2 da revisão. | 33, 45 | Confirmação; [ADR 0009](../adr/0009-stock-decrement-by-conditional-update.md), [ADR 0010](../adr/0010-services-span-repositories-with-intransaction.md) |
+| RN-021 | Ids no caminho e no corpo seguem exatamente a forma UUID `8-4-4-4-12`; qualquer outra forma → `400 VALIDATION_ERROR`. Endurecida pelo ticket 14, a partir do achado S4 do relatório de segurança. | 54 | Contrato da API |
+
 ## Implementation Decisions
 
 ### Escopo e módulos
@@ -126,7 +180,7 @@ O Shopper ganha um Cart, criado na primeira vez que adiciona um Product. No Cart
 
 - Aplicar ou remover Coupon é permitido em `with_items` e `checkout` e não muda o status.
 - Qualquer outra combinação de estado e ação é rejeitada com `INVALID_CART_TRANSITION` (ex.: alterar itens em `checkout`, qualquer ação num Cart final, abandonar um Cart `empty`, confirmar fora de `checkout`). Aplicar Coupon ou iniciar checkout com o Cart `empty` é rejeitado com `CART_EMPTY`.
-- O texto do curso diz "qualquer estado → Abandonado", mas o diagrama mermaid só desenha a transição a partir de Com Itens e Em Checkout. Vale o diagrama: um Cart Vazio não tem o que perder.
+- O texto do curso diz "qualquer estado → Abandonado", mas o diagrama mermaid só desenha a transição a partir de Com Itens e Em Checkout. Vale o diagrama: um Cart Vazio não tem o que perder. A decisão está registrada na [ADR 0011](../adr/0011-empty-cart-is-never-abandoned.md).
 - O Service centraliza a tabela de transições, que é o artefato do Diagram Prompting do Passo 4.
 
 ### Abandono por tempo
@@ -321,7 +375,7 @@ Todas as rotas ficam sob `/api`. Toda rota de Cart devolve o Cart completo; `con
 ## Further Notes
 
 - Este documento é o entregável `docs/carrinho/frd-carrinho.md` do Passo 2 do curso. O blueprint (`docs/carrinho/blueprint-carrinho.md`) e os tickets (`docs/carrinho/issues/`) vêm a seguir, via `/to-tickets`.
-- Por decisão do desenvolvedor, a feature é desenvolvida direto no `main`, com commits granulares como pontos de recuperação, sem worktree nem branch de feature.
+- Por decisão do desenvolvedor, a feature foi desenvolvida direto no `main`, com commits granulares como pontos de recuperação, sem worktree nem branch de feature. Depois da avaliação do curso, as mudanças seguintes passaram a ser feitas numa worktree com branch `feat/*` e integradas por `git merge --no-ff` (ver `AGENTS.md`); a primeira delas, `feat/carrinho-ajustes`, acrescentou a numeração RF/RN deste documento.
 - Lacunas propositais do curso, fechadas aqui:
   - **Regras de desconto**: percentual arredondado para baixo, fixo limitado ao Subtotal, sem acúmulo, uso único por Shopper.
   - **Estoque**: verificado sem reserva ao editar, decrementado na confirmação por update condicional, tudo ou nada (ADR 0009).
