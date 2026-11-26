@@ -61,6 +61,59 @@ Uma API REST (Fastify + PostgreSQL via Drizzle) expõe o recurso **Cart** com um
 30. Como integrador da API, quero um envelope de erro único `{ error: { code, message, details? } }` com códigos estáveis e status HTTP previsíveis.
 31. Como integrador, quero que uma ação proibida no estado atual informe em `details.status` o estado que a recusou.
 
+## Requisitos Funcionais
+
+Ids com o prefixo `RF-R` (requisito funcional reconstruído), para não se confundirem com os `RF` do FRD original. Os ids foram acrescentados depois da reconstrução, para a rastreabilidade com a [comparação](compare-frd-carrinho.md); cada linha resume o que as seções abaixo já descrevem, sem regra nova.
+
+| Id | Requisito | Histórias |
+| --- | --- | --- |
+| RF-R-001 | Reconhecer o Shopper por um UUID v4 gerado no navegador e guardado em `localStorage` (`aigile.shopperId`); armazenamento limpo é um Shopper novo. | 1, 4 |
+| RF-R-002 | Criar o Cart (`POST /api/carts`, `201`, `empty`) automaticamente na primeira adição. | 2 |
+| RF-R-003 | Mostrar o Cart (`GET /api/carts/:id`) com o estado em português, os itens na ordem de entrada e o resumo de valores. | 3, 12 |
+| RF-R-004 | Esquecer o Cart guardado quando está `order_created`, `abandoned` ou não existe, e criar um novo na próxima adição. | 5, 26 |
+| RF-R-005 | Adicionar um Product com quantidade a partir do catálogo (`POST /api/carts/:id/items`); Product esgotado não pode ser adicionado. | 6, 7, 11 |
+| RF-R-006 | Alterar a quantidade de um item, substituindo-a (`PATCH /api/carts/:id/items/:productId`). | 9 |
+| RF-R-007 | Remover um item (`DELETE /api/carts/:id/items/:productId`). | 9, 13 |
+| RF-R-008 | Aplicar um cupom pelo código (`PUT /api/carts/:id/coupon`). | 14, 15, 18 |
+| RF-R-009 | Remover o cupom (`DELETE /api/carts/:id/coupon`). | 16 |
+| RF-R-010 | Finalizar compra: levar o Cart a `checkout` (`POST /api/carts/:id/checkout`). | 20 |
+| RF-R-011 | Voltar para editar (`POST /api/carts/:id/edit`). | 21 |
+| RF-R-012 | Confirmar o pedido (`POST /api/carts/:id/confirm`, `201` com a Order) e navegar para `#/pedido/:id`. | 22, 23 |
+| RF-R-013 | Ler a Order (`GET /api/orders/:id`) e mostrar a página "Pedido confirmado". | 22 |
+| RF-R-014 | Abandonar o Cart (`POST /api/carts/:id/abandon`). | 26 |
+| RF-R-015 | Mostrar "Seu carrinho expirou." quando o Cart guardado está `abandoned`. | 27 |
+| RF-R-016 | Responder erros no envelope `{ error: { code, message, details? } }` com códigos estáveis, e mostrar ao Shopper uma mensagem em português por código. | 29, 30, 31 |
+| RF-R-017 | Listar o catálogo (`GET /api/products`) ordenado por nome, com estoque e selo "Esgotado". | 11 |
+| RF-R-018 | Validar a quantidade no navegador antes de enviar: inteiro de 1 a 99 e, no catálogo, até o estoque exibido. | 6, 10 |
+
+## Regras de Negócio
+
+Ids com o prefixo `RN-R`, pela mesma convenção.
+
+| Id | Regra | Seção |
+| --- | --- | --- |
+| RN-R-001 | O Cart segue a tabela de transições; `order_created` e `abandoned` são terminais; qualquer ação fora da tabela → `409 INVALID_CART_TRANSITION` com `details: { status }`. O estado é verificado antes das demais regras. | Máquina de estados do Cart |
+| RN-R-002 | Só `applyCoupon` e `checkout` em `empty` respondem `409 CART_EMPTY`. | Máquina de estados do Cart |
+| RN-R-003 | Em `checkout` os itens ficam só leitura; o cupom continua editável e é mantido por `checkout` e `edit`. | Coupon: regras |
+| RN-R-004 | No máximo um item por Product; adicionar de novo soma a quantidade em SQL. | Cart Items: regras e limites |
+| RN-R-005 | Quantidade inteira de 1 a 99 (`400 VALIDATION_ERROR`); soma da adição acima de 99 → `422 QUANTITY_LIMIT_EXCEEDED`. | Cart Items: regras e limites |
+| RN-R-006 | A quantidade resultante não passa do estoque atual (`409 INSUFFICIENT_STOCK`); nada é reservado. | Cart Items: regras e limites |
+| RN-R-007 | O preço unitário é congelado na entrada do item; o nome exibido é sempre o atual do Product. | Cart Items: regras e limites |
+| RN-R-008 | Remover o único item leva a `empty` e retira o cupom. | Cart Items: regras e limites |
+| RN-R-009 | Os itens saem na ordem de entrada (`insertion_order`); mudar a quantidade não muda a posição. | Cart Items: regras e limites |
+| RN-R-010 | O código do cupom tem 1 a 64 caracteres e é buscado em maiúsculas; o cupom expira quando `agora >= expires_at`. | Coupon: regras |
+| RN-R-011 | No máximo um cupom por Cart: aplicar outro substitui. Remover sem cupom é no-op e não toca `last_changed_at`. | Coupon: regras |
+| RN-R-012 | Uma Order por par (Shopper, código do cupom), verificada ao aplicar e ao confirmar e garantida por índice único parcial; outro Shopper pode usar o mesmo cupom. | Coupon: regras |
+| RN-R-013 | Total do item = quantidade × preço unitário; Subtotal = soma; desconto percentual = `floor(Subtotal × valor / 100)`; fixo = `min(valor, Subtotal)`; Total = Subtotal − Desconto ≥ 0; tudo em centavos. | Cálculo do dinheiro |
+| RN-R-014 | A confirmação roda numa única transação: move o Cart (travando a linha), relê itens e cupom, revalida o cupom, baixa o estoque e cria a Order. Qualquer falha desfaz tudo e o Cart continua em `checkout`. | Confirmação, Order e estoque |
+| RN-R-015 | A baixa de estoque é um `UPDATE … WHERE stock >= q` em ordem crescente de `product_id`; todos os faltantes vão em `details`. | Confirmação, Order e estoque |
+| RN-R-016 | A Order nasce `created`, com cópias dos itens, valores e cupom (sem FK para `coupons`); um Cart vira no máximo uma Order. | Confirmação, Order e estoque |
+| RN-R-017 | Um Cart `with_items` ou `checkout` com `agora − last_changed_at ≥ 24 h` é gravado `abandoned` na próxima requisição, condicionalmente ao `last_changed_at` lido; `GET` não reinicia a contagem. | Abandono |
+| RN-R-018 | Um Cart `empty` nunca é abandonado, nem por tempo nem manualmente. | Abandono |
+| RN-R-019 | Toda escrita no Cart é condicional ao estado verificado; as operações de item releem o Cart com `SELECT … FOR UPDATE`. | Máquina de estados do Cart |
+| RN-R-020 | `last_changed_at` muda na criação e em toda mutação bem-sucedida; não muda em leituras nem em recusas. | Máquina de estados do Cart |
+| RN-R-021 | Ids no caminho e no corpo seguem exatamente a forma UUID 8-4-4-4-12; `urn:uuid:` → `400`. | Contrato da API |
+
 ## Implementation Decisions
 
 ### Escopo e módulos
